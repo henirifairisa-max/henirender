@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>E‑Voting OSIS — SMK TR 2 Sinar Husni 2025</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.3.0/dist/chart.umd.min.js"></script>
+  <style>
+    body{background:#f4f7fb}
+    .card{border-radius:12px}
+    .candidate-btn{min-width:160px}
+    .small-muted{font-size:0.9rem;color:#6c757d}
+  </style>
+</head>
+<body>
+  <div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h1 class="h4">E‑Voting Ketua OSIS — SMK TR 2 Sinar Husni (2025)</h1>
+      <div>
+        <button id="openAdmin" class="btn btn-outline-primary">Admin</button>
+      </div>
+    </div>
+
+    <div class="row gy-3">
+      <div class="col-md-6">
+        <div class="card p-3">
+          <h2 class="h5">Pilih Kandidat</h2>
+          <p class="small-muted">Masukkan NIS / NISN atau ID siswa (wajib). Satu ID = satu suara.</p>
+          <div class="mb-3">
+            <label for="voterId" class="form-label">ID Siswa</label>
+            <input id="voterId" class="form-control" placeholder="contoh: 12034567" />
+          </div>
+
+          <div class="d-flex gap-2 flex-wrap mb-3">
+            <button class="btn btn-lg btn-outline-primary candidate-btn" data-cand="Aldi">Aldi</button>
+            <button class="btn btn-lg btn-outline-success candidate-btn" data-cand="Rina">Rina</button>
+            <button class="btn btn-lg btn-outline-warning candidate-btn" data-cand="Reno">Reno</button>
+          </div>
+
+          <div id="voteMsg" class="mt-2"></div>
+        </div>
+
+        <div class="card p-3 mt-3">
+          <h3 class="h6">Petunjuk</h3>
+          <ul>
+            <li>Masukkan ID siswa yang valid, lalu pilih kandidat.</li>
+            <li>Setiap ID hanya boleh memilih sekali — sistem menyimpan berdasarkan ID di perangkat (localStorage).</li>
+            <li>Untuk mengumpulkan hasil pusatkan file HTML ke server / share link ke siswa. Sebaiknya gunakan PC/akun admin untuk mengunduh hasil.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="col-md-6">
+        <div class="card p-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h2 class="h5 mb-0">Hasil Sementara</h2>
+            <div>
+              <button id="downloadCsv" class="btn btn-sm btn-outline-secondary">Download Excel (CSV)</button>
+              <button id="resetVotes" class="btn btn-sm btn-outline-danger">Reset (Admin)</button>
+            </div>
+          </div>
+
+          <canvas id="resultsChart" height="160"></canvas>
+
+          <div class="mt-3" id="countsList"></div>
+        </div>
+
+        <div class="card p-3 mt-3">
+          <h3 class="h6">Bagikan Link</h3>
+          <p class="small-muted">Salin link file HTML ini dan bagikan ke siswa. Jika disimpan sebagai file di Google Drive atau di-host di web server, siswa bisa membuka dan memilih.</p>
+          <div class="input-group">
+            <input id="shareLink" class="form-control" readonly />
+            <button id="copyLink" class="btn btn-primary">Salin</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Admin modal -->
+    <div class="modal fade" id="adminModal" tabindex="-1">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title">Admin — Login</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="mb-3">
+              <label class="form-label">Password Admin</label>
+              <input id="adminPwd" type="password" class="form-control" placeholder="Masukkan password admin" />
+              <div class="form-text small-muted">(Default: <strong>henirender</strong>)</div>
+            </div>
+            <div id="adminMsg" class="text-danger small"></div>
+          </div>
+          <div class="modal-footer">
+            <button id="adminLoginBtn" class="btn btn-primary">Masuk</button>
+            <button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    // Configuration
+    const STORAGE_KEY = 'evotes_sinarhusni_2025';
+    const ADMIN_PASSWORD = 'henirender'; // default admin password (ubah sesuai kebutuhan)
+    const CANDIDATES = ['Aldi','Rina','Reno'];
+
+    // Utility: load saved votes
+    function loadVotes(){
+      try{
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {votes:[], byId:{}};
+      }catch(e){
+        return {votes:[], byId:{}};
+      }
+    }
+    function saveVotes(data){
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    // Initialize
+    const dataStore = loadVotes();
+
+    // Build share link (current page url)
+    document.getElementById('shareLink').value = location.href;
+    document.getElementById('copyLink').addEventListener('click', ()=>{
+      navigator.clipboard.writeText(document.getElementById('shareLink').value).then(()=>{
+        alert('Link disalin ke clipboard!');
+      })
+    });
+
+    // Voting buttons
+    document.querySelectorAll('.candidate-btn').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const voterId = (document.getElementById('voterId').value||'').trim();
+        const candidate = btn.dataset.cand;
+        vote(voterId, candidate);
+      })
+    });
+
+    function vote(voterId, candidate){
+      const msg = document.getElementById('voteMsg');
+      msg.innerHTML = '';
+      if(!voterId){
+        msg.innerHTML = '<div class="text-danger">Silakan masukkan ID siswa terlebih dahulu.</div>';
+        return;
+      }
+      // check duplicate
+      const ds = loadVotes();
+      if(ds.byId[voterId]){
+        msg.innerHTML = '<div class="text-warning">ID ini sudah pernah memilih. Jika ada kesalahan, hubungi admin.</div>';
+        return;
+      }
+      // register vote
+      const now = new Date().toISOString();
+      ds.votes.push({id:voterId,candidate,ts:now});
+      ds.byId[voterId]=true;
+      saveVotes(ds);
+      msg.innerHTML = '<div class="text-success">Suara berhasil direkam untuk <strong>'+candidate+'</strong>. Terima kasih!</div>';
+      document.getElementById('voterId').value = '';
+      updateUI();
+    }
+
+    // Chart
+    const ctx = document.getElementById('resultsChart');
+    let chart = null;
+    function createChart(counts){
+      const labels = CANDIDATES;
+      const values = labels.map(l=>counts[l]||0);
+      if(chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type:'bar',
+        data:{labels, datasets:[{label:'Jumlah suara', data:values, borderRadius:6}]},
+        options:{responsive:true, scales:{y:{beginAtZero:true, precision:0}}}
+      });
+    }
+
+    function tally(){
+      const ds = loadVotes();
+      const counts = {};
+      CANDIDATES.forEach(c=>counts[c]=0);
+      ds.votes.forEach(v=>{ if(counts[v.candidate]!==undefined) counts[v.candidate]++ });
+      return counts;
+    }
+
+    function updateUI(){
+      const counts = tally();
+      createChart(counts);
+      const total = Object.values(counts).reduce((a,b)=>a+b,0);
+      const list = document.getElementById('countsList');
+      list.innerHTML = '<div class="small-muted">Total suara: '+total+'</div>' +
+        '<ul class="list-unstyled mt-2">' +
+        CANDIDATES.map(c=>'  <li><strong>'+c+'</strong> — '+counts[c]+' suara</li>').join('') +
+        '</ul>';
+    }
+
+    // CSV download (Excel-friendly)
+    function downloadCSV(){
+      const ds = loadVotes();
+      if(!ds.votes.length){
+        alert('Belum ada suara untuk diunduh.');
+        return;
+      }
+      // build CSV
+      const header = ['id_siswa','candidate','timestamp'];
+      const rows = ds.votes.map(v=> [v.id,v.candidate,v.ts]);
+      const csv = [header.join(','), ...rows.map(r=> r.map(s=> '"'+String(s).replace(/"/g,'""')+'"').join(','))].join('\n');
+      const blob = new Blob([csv], {type:'text/csv'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      // filename includes date
+      const date = new Date().toISOString().slice(0,10);
+      a.download = 'evotes_sinarhusni_2025_'+date+'.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById('downloadCsv').addEventListener('click', downloadCSV);
+
+    // Admin actions: reset votes
+    document.getElementById('resetVotes').addEventListener('click', ()=>{
+      // show admin modal
+      const modalEl = document.getElementById('adminModal');
+      const modal = new bootstrap.Modal(modalEl);
+      modal.show();
+    });
+
+    document.getElementById('openAdmin').addEventListener('click', ()=>{
+      const modalEl = document.getElementById('adminModal');
+      const modal = new bootstrap.Modal(modalEl);
+      modal.show();
+    });
+
+    document.getElementById('adminLoginBtn').addEventListener('click', ()=>{
+      const pwd = document.getElementById('adminPwd').value;
+      const msg = document.getElementById('adminMsg');
+      if(pwd===ADMIN_PASSWORD){
+        msg.textContent='';
+        // confirm reset
+        if(confirm('Anda login sebagai admin. Reset semua suara? (aksi tidak dapat dibatalkan)')){
+          localStorage.removeItem(STORAGE_KEY);
+          alert('Semua suara dihapus.');
+          updateUI();
+        }
+        const modalEl = document.getElementById('adminModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        modal.hide();
+      }else{
+        msg.textContent='Password salah.';
+      }
+    });
+
+    // Onload
+    updateUI();
+
+    // Expose for debugging
+    window._evote = {
+      loadVotes, saveVotes, tally, vote
+    }
+  </script>
+</body>
+</html>
